@@ -32,6 +32,10 @@ button,input,textarea,select{font:inherit}button{border:0;border-radius:11px;pad
 <div class="card chatbox"><div class="row" style="justify-content:space-between"><h2>Диалог с NOVA</h2><span class="pill" id="agentMode">Ожидает подключения сервера</span></div>
 <div class="messages" id="messages"><div class="bubble">Привет! Я — интерфейс NOVA. Подключи сервер и источники данных, чтобы включить обработку запросов. Пока backend не настроен, я не буду притворяться, что могу читать твой Telegram или файлы.</div></div>
 <div class="composer"><textarea class="field" id="prompt" placeholder="Например: найди в Telegram старую просьбу купить хлеб…" rows="2"></textarea><button id="send">Отправить</button></div><div class="muted small" style="margin-top:8px">NOVA должна показывать источники ответа и запрашивать подтверждение перед важными действиями.</div></div>
+<div class="grid" style="margin-top:14px">
+ <div class="card"><div class="section-title"><h2>Ожидают подтверждения</h2><button class="secondary" id="refreshOps">Обновить</button></div><div id="pendingActions" class="memory-list"><div class="empty">Загрузка предложений…</div></div></div>
+ <div class="card"><div class="section-title"><h2>Напоминания</h2><button class="secondary" id="refreshReminders">Обновить</button></div><div id="reminderList" class="memory-list"><div class="empty">Загрузка напоминаний…</div></div><p class="muted small">Сейчас NOVA хранит напоминания на сервере. Push-уведомления и доставка в фоне ещё не подключены.</p></div>
+</div>
 </section>
 
 <section class="view" id="view-apps">
@@ -90,7 +94,25 @@ $('confirmConnect').onclick=async()=>{if(!selected)return;const scopes=[...$('pe
 $('saveConfig').onclick=async()=>{api=$('apiUrl').value.trim().replace(/\/$/,'');key=$('apiKey').value.trim();localStorage.setItem('nova-api-url',api);localStorage.setItem('nova-api-key',key);try{await health();$('configMsg').textContent='Настройки сохранены.';loadApps()}catch(e){$('configMsg').textContent=e.message}};
 $('clearConfig').onclick=()=>{localStorage.removeItem('nova-api-url');localStorage.removeItem('nova-api-key');api='http://127.0.0.1:8000';key='';$('apiUrl').value=api;$('apiKey').value='';status('Сервер не подключён');$('configMsg').textContent='Настройки подключения очищены.'};
 function addBubble(text,user=false){const d=document.createElement('div');d.className='bubble'+(user?' user':'');d.textContent=text;$('messages').appendChild(d);d.scrollIntoView({block:'nearest'})}
-$('send').onclick=async()=>{const prompt=$('prompt').value.trim();if(!prompt)return;addBubble(prompt,true);$('prompt').value='';try{let device_context=[];if(window.NOVAAndroid)device_context=JSON.parse(window.NOVAAndroid.searchFiles(prompt));else if(window.NOVAiOSFiles)device_context=await window.NOVAiOSFiles.searchFiles(prompt);const r=await request('/v1/agent/runs',{method:'POST',body:JSON.stringify({prompt,device_context})});addBubble((r.result?.message||'Запрос обработан.')+'\nСтатус: '+r.status+'\nИсточники: '+((r.result?.sources||[]).join(', ')||'не использовались'));}catch(e){addBubble('Не удалось выполнить запрос: '+e.message+'\nПодключи и запусти backend. Сейчас реальный ИИ-агент ещё не настроен.')}};
+async function loadAgentOps(){
+ try{
+  const [a,r]=await Promise.all([request('/v1/actions/pending'),request('/v1/reminders?status=scheduled')]);
+  const actions=a.items||[];
+  $('pendingActions').innerHTML=actions.length?actions.map(x=>'<div class="memory"><b>'+escapeHtml(x.action_name)+'</b><p>'+escapeHtml(x.arguments?.description||'Предложение NOVA')+'</p><pre class="small muted" style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(JSON.stringify(x.arguments||{},null,2))+'</pre><div class="row"><button data-approve-action="'+escapeHtml(x.id)+'">Подтвердить</button><button class="danger" data-reject-action="'+escapeHtml(x.id)+'">Отклонить</button></div></div>').join(''):'<div class="empty">Нет действий, ожидающих подтверждения.</div>';
+  const reminders=r.items||[];
+  $('reminderList').innerHTML=reminders.length?reminders.map(x=>'<div class="memory"><b>'+escapeHtml(x.title)+'</b><p>'+escapeHtml(x.details||'')+'</p><div class="muted small">'+escapeHtml(new Date(x.due_at).toLocaleString())+'</div><button class="secondary" data-complete-reminder="'+escapeHtml(x.id)+'" style="margin-top:8px">Отметить выполненным</button></div>').join(''):'<div class="empty">Активных напоминаний пока нет.</div>';
+ }catch(e){$('pendingActions').innerHTML='<div class="empty">'+escapeHtml(e.message)+'</div>';$('reminderList').innerHTML='<div class="empty">Не удалось загрузить напоминания.</div>'}
+}
+$('refreshOps').onclick=$('refreshReminders').onclick=loadAgentOps;
+document.addEventListener('click',async e=>{
+ const approve=e.target.closest('[data-approve-action]'),reject=e.target.closest('[data-reject-action]'),complete=e.target.closest('[data-complete-reminder]');
+ try{
+  if(approve){if(!confirm('Подтвердить выполнение этого действия?'))return;await request('/v1/actions/'+approve.dataset.approveAction+'/decision',{method:'POST',body:JSON.stringify({decision:'approve'})});await loadAgentOps()}
+  if(reject){await request('/v1/actions/'+reject.dataset.rejectAction+'/decision',{method:'POST',body:JSON.stringify({decision:'reject'})});await loadAgentOps()}
+  if(complete){await request('/v1/reminders/'+complete.dataset.completeReminder+'/complete',{method:'POST'});await loadAgentOps()}
+ }catch(err){alert('Не удалось выполнить операцию: '+err.message)}
+});
+$('send').onclick=async()=>{const prompt=$('prompt').value.trim();if(!prompt)return;addBubble(prompt,true);$('prompt').value='';try{let device_context=[];if(window.NOVAAndroid)device_context=JSON.parse(window.NOVAAndroid.searchFiles(prompt));else if(window.NOVAiOSFiles)device_context=await window.NOVAiOSFiles.searchFiles(prompt);const r=await request('/v1/agent/runs',{method:'POST',body:JSON.stringify({prompt,device_context})});addBubble((r.result?.message||'Запрос обработан.')+'\nСтатус: '+r.status+'\nИсточники: '+((r.result?.sources||[]).join(', ')||'не использовались'));await loadAgentOps();}catch(e){addBubble('Не удалось выполнить запрос: '+e.message+'\nПодключи и запусти backend. Сейчас реальный ИИ-агент ещё не настроен.')}};
 $('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}});
 $('telegramImport').onclick=async()=>{const file=$('telegramExportFile').files[0];if(!file){$('telegramImportMsg').textContent='Выбери JSON-файл экспорта Telegram.';return}try{const exportData=JSON.parse(await file.text());const r=await request('/v1/import/telegram-export',{method:'POST',body:JSON.stringify({export:exportData})});$('telegramImportMsg').textContent='Импортировано: '+r.imported+' сообщений; пропущено: '+r.skipped+'.'}catch(e){$('telegramImportMsg').textContent='Ошибка импорта: '+e.message}};
 $('memorySave').onclick=async()=>{const title=$('memoryTitle').value.trim(),content=$('memoryContent').value.trim();if(!title&&!content){$('memoryMsg').textContent='Добавь название или текст.';return}try{await request('/v1/memories',{method:'POST',body:JSON.stringify({title:title||'Без названия',content,source:'manual'})});$('memoryMsg').textContent='Запись сохранена на backend.';$('memoryTitle').value='';$('memoryContent').value=''}catch(e){$('memoryMsg').textContent='Ошибка: '+e.message}};
@@ -121,5 +143,5 @@ if(isAppleMobile){
 }
 
 if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
-health();
+health().then(ok=>{if(ok)loadAgentOps()});
 </script></body></html>
