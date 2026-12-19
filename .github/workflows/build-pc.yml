@@ -60,7 +60,9 @@ jobs:
           Telegram JSON export can be imported into NOVA memory.
           Not implemented: live Telegram login, Google Drive/email/calendar OAuth, automatic background
           file watching, automatic reminder extraction, multi-user cloud accounts or billing.
-          AI features require AI_BASE_URL, AI_API_KEY and AI_MODEL configured on the backend.
+          To configure AI: copy backend\\.env.example to backend\\.env and set AI_API_KEY.
+          Optionally set AI_BASE_URL and AI_MODEL for your OpenAI-compatible provider.
+          Keep provider secrets only in backend\\.env; never put them in the browser or APK.
           Select only sources you explicitly authorize. Never store provider passwords in NOVA.
           Data is stored locally in backend/data/nova.db. Close both terminal windows to stop NOVA.
           EOF
