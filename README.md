@@ -27,6 +27,8 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
+# Generate a signing secret and place it in NOVA_AUTH_SECRET in .env:
+python -c "import secrets; print(secrets.token_urlsafe(48))"
 uvicorn app.main:app --reload --port 8000
 ```
 
