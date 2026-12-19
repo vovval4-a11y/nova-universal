@@ -263,8 +263,9 @@ def _agent_tool_propose_action(name: str, description: str, arguments: dict, run
 def _call_ai(messages: list[dict], tools: list[dict]) -> dict:
     import urllib.request
     import urllib.error
-    base = os.getenv("AI_BASE_URL","https://api.openai.com/v1").rstrip("/")
-    payload = {"model":os.getenv("AI_MODEL","gpt-4o-mini"),"messages":messages,
+    base = (os.getenv("AI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+    model = os.getenv("AI_MODEL") or "gpt-4o-mini"
+    payload = {"model":model,"messages":messages,
                "tools":tools,"tool_choice":"auto","temperature":0.2}
     request = urllib.request.Request(
         base + "/chat/completions",
