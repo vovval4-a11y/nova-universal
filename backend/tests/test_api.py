@@ -172,3 +172,41 @@ def test_reminder_requires_explicit_timezone():
         "title":"Timezone test", "due_at":"2099-01-01T10:00:00"
     })
     assert response.status_code == 400
+
+
+def test_account_auth_and_tenant_isolation(monkeypatch):
+    import uuid
+    monkeypatch.setenv("NOVA_AUTH_SECRET","x"*48)
+    email_a=f"nova-a-{uuid.uuid4().hex}@example.test"
+    email_b=f"nova-b-{uuid.uuid4().hex}@example.test"
+    password="A-very-long-test-password-2026!"
+    a=client.post("/v1/auth/register",json={"email":email_a,"password":password})
+    b=client.post("/v1/auth/register",json={"email":email_b,"password":password})
+    assert a.status_code==200, a.text
+    assert b.status_code==200, b.text
+    token_a=a.json()["tokens"]["access_token"]
+    token_b=b.json()["tokens"]["access_token"]
+    headers_a={"Authorization":f"Bearer {token_a}"}
+    headers_b={"Authorization":f"Bearer {token_b}"}
+    saved=client.post("/v1/memories",headers=headers_a,json={
+        "source":"test","title":"Private account A","content":"tenant secret blue whale"
+    })
+    assert saved.status_code==200, saved.text
+    found_a=client.get("/v1/memories/search",headers=headers_a,params={"q":"blue whale"})
+    found_b=client.get("/v1/memories/search",headers=headers_b,params={"q":"blue whale"})
+    assert found_a.status_code==200 and len(found_a.json()["items"])==1
+    assert found_b.status_code==200 and found_b.json()["items"]==[]
+    assert client.get("/v1/auth/me",headers=headers_a).json()["user"]["email"]==email_a
+    refreshed=client.post("/v1/auth/refresh",json={
+        "refresh_token":a.json()["tokens"]["refresh_token"]
+    })
+    assert refreshed.status_code==200
+    assert client.post("/v1/auth/refresh",json={
+        "refresh_token":a.json()["tokens"]["refresh_token"]
+    }).status_code==401
+    # Rotating a refresh token does not invalidate already-issued short-lived access tokens.
+    assert client.get("/v1/memories/search",headers=headers_a,params={"q":"blue whale"}).status_code==200
+    refreshed_headers={"Authorization":"Bearer "+refreshed.json()["tokens"]["access_token"]}
+    assert client.get("/v1/memories/search",headers=refreshed_headers,params={"q":"blue whale"}).status_code==200
+    assert client.post("/v1/auth/logout",headers=refreshed_headers).status_code==200
+    assert client.get("/v1/memories/search",headers=refreshed_headers,params={"q":"blue whale"}).status_code==401

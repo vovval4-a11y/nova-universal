@@ -1,7 +1,7 @@
 name: Package NOVA PC
 on:
   push:
-    branches: [main]
+    branches: [main, nova-multitenant-auth]
     paths:
       - "web/**"
       - "backend/**"
@@ -60,8 +60,10 @@ jobs:
           Telegram JSON export can be imported into NOVA memory.
           Not implemented: live Telegram login, Google Drive/email/calendar OAuth, automatic background
           file watching, automatic reminder extraction, multi-user cloud accounts or billing.
-          To configure AI: copy backend\\.env.example to backend\\.env and set AI_API_KEY.
-          Optionally set AI_BASE_URL and AI_MODEL for your OpenAI-compatible provider.
+          Before using accounts, copy backend\\.env.example to backend\\.env and set NOVA_AUTH_SECRET.
+          Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"
+          Set AI_API_KEY to enable the hosted model; optionally set AI_BASE_URL and AI_MODEL.
+          Accounts and data on this PC stay on this PC; they do not sync to phones without a hosted backend.
           Keep provider secrets only in backend\\.env; never put them in the browser or APK.
           Select only sources you explicitly authorize. Never store provider passwords in NOVA.
           Data is stored locally in backend/data/nova.db. Close both terminal windows to stop NOVA.

@@ -1,10 +1,11 @@
 # NOVA self-hosted deployment (single-operator preview)
 
 This deployment provides HTTPS for the web client and a private backend network.
-It is **not a public multi-tenant SaaS release**: the current SQLite schema is
-global and the API-key model is a shared installation key. Do not give this
-instance to unrelated customers or expose a shared key in a browser to operate
-a public service.
+The account branch now has email/password registration, short-lived bearer
+sessions, refresh-token rotation and per-account SQLite database files. It is
+still an early preview, not a public SaaS release: email verification/recovery,
+PostgreSQL, OAuth, billing, privacy workflows, load testing and independent
+security review are not complete. Do not onboard paying customers yet.
 
 ## Requirements
 
@@ -19,8 +20,11 @@ a public service.
 2. Set `NOVA_DOMAIN=your-domain.example` in the shell environment or an uncommitted
    `.env` file next to `docker-compose.yml`.
 3. Copy `backend/.env.example` to `backend/.env`.
-4. Set `NOVA_ENV=production`, a long random `NOVA_API_KEY`, and `AI_API_KEY`.
-   Set `AI_BASE_URL` and `AI_MODEL` if using another compatible provider.
+4. Set `NOVA_ENV=production`, `NOVA_AUTH_SECRET` (at least 32 random bytes),
+   and `AI_API_KEY`. Generate a secret with
+   `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+   Keep `NOVA_ALLOW_LEGACY_SHARED_KEY=false`. Set `AI_BASE_URL` and
+   `AI_MODEL` if using another compatible provider.
 5. Restrict filesystem permissions on `backend/.env`; never commit it.
 6. Start with `docker compose up -d --build`.
 7. Check `https://your-domain.example/api/health`.
@@ -31,14 +35,16 @@ that prefix before proxying to FastAPI. Local PC development continues to use
 
 ## Important limitations before public customer onboarding
 
-- There is no user registration, per-user authorization, tenant isolation, or
-  per-user database partitioning yet. The shared API key is for a trusted,
-  single-operator preview only.
-- The API key must not be embedded in a public website or mobile binary.
-  A production client requires individual user sessions and short-lived tokens.
+- User registration, password login, bearer sessions and per-account SQLite
+  files are implemented in the current branch, but this is not independently
+  security-reviewed and does not yet include email verification or recovery.
+- Tenant data is separated into per-user SQLite files under `/data/tenants`.
+  This is a prototype isolation boundary, not a substitute for PostgreSQL row
+  policies, production migrations, backups and cross-tenant security testing.
+- Do not enable the legacy shared API key for public clients.
 - Provider OAuth, live Telegram access, Drive/email/calendar adapters, push
-  notifications, background sync, billing, privacy/deletion workflows, and
-  signed store releases are not implemented.
+  notifications, background sync, billing, account export/deletion, password
+  recovery and signed store releases are not implemented.
 - Back up the Docker volume `nova_data` and test restore procedures before
   storing important data.
 - Use HTTPS only; do not expose port 8000 directly.
