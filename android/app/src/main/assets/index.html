@@ -74,12 +74,12 @@ const isLocalHost=['localhost','127.0.0.1'].includes(location.hostname);
 let api=localStorage.getItem('nova-api-url')||(isLocalHost?'http://127.0.0.1:8000':location.origin+'/api');
 let key=localStorage.getItem('nova-api-key')||'';
 let accessToken=sessionStorage.getItem('nova-access-token')||'';
-let refreshToken=localStorage.getItem('nova-refresh-token')||'';
+let refreshToken=sessionStorage.getItem('nova-refresh-token')||'';
 let catalog=[],selected=null;
 $('apiUrl').value=api;$('apiKey').value=key;
 function headers(){const h={'Content-Type':'application/json'};if(key)h['X-NOVA-API-Key']=key;if(accessToken)h.Authorization='Bearer '+accessToken;return h}
-function saveTokens(tokens){accessToken=tokens.access_token;refreshToken=tokens.refresh_token;sessionStorage.setItem('nova-access-token',accessToken);localStorage.setItem('nova-refresh-token',refreshToken);$('accountState').textContent='Аккаунт авторизован';}
-function clearTokens(){accessToken='';refreshToken='';sessionStorage.removeItem('nova-access-token');localStorage.removeItem('nova-refresh-token');$('accountState').textContent='Не авторизован';}
+function saveTokens(tokens){accessToken=tokens.access_token;refreshToken=tokens.refresh_token;sessionStorage.setItem('nova-access-token',accessToken);sessionStorage.setItem('nova-refresh-token',refreshToken);$('accountState').textContent='Аккаунт авторизован';}
+function clearTokens(){accessToken='';refreshToken='';sessionStorage.removeItem('nova-access-token');sessionStorage.removeItem('nova-refresh-token');$('accountState').textContent='Не авторизован';}
 async function request(path,opts={},retried=false){let res=await fetch(api.replace(/\/$/,'')+path,{...opts,headers:{...headers(),...(opts.headers||{})}});if(res.status===401&&!retried&&refreshToken&&!path.startsWith('/v1/auth/')){const rr=await fetch(api.replace(/\/$/,'')+'/v1/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})});if(rr.ok){const rb=await rr.json();saveTokens(rb.tokens);return request(path,opts,true)}clearTokens()}let body={};try{body=await res.json()}catch{}if(!res.ok)throw Error(body.detail||('HTTP '+res.status));return body}
 function status(text,ok=false){$('serverStatus').textContent=(ok?'● ':'● ')+text;$('serverStatus').style.color=ok?'var(--green)':'var(--amber)';$('connectionLabel').textContent=text}
 function showView(name){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===name));if(name==='apps')loadApps();if(name==='files')loadFolders()}
