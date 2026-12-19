@@ -389,6 +389,22 @@ def get_agent_run(run_id: str):
             "plan":json.loads(row["plan"]),"result":json.loads(row["result"] or "null"),
             "created_at":row["created_at"]}
 
+@app.get("/v1/agent/runs", dependencies=[Depends(verify_api_key)])
+def list_agent_runs(limit: int = 30):
+    limit = max(1, min(limit, 100))
+    with db() as con:
+        rows = con.execute("SELECT id,prompt,status,plan,result,created_at FROM agent_runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return {"items":[{"id":r["id"],"prompt":r["prompt"],"status":r["status"],
+        "plan":json.loads(r["plan"]),"result":json.loads(r["result"] or "null"),
+        "created_at":r["created_at"]} for r in rows]}
+
+@app.get("/v1/audit", dependencies=[Depends(verify_api_key)])
+def list_audit_events(limit: int = 100):
+    limit = max(1, min(limit, 200))
+    with db() as con:
+        rows = con.execute("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return {"items":[{**dict(r),"details":json.loads(r["details"])} for r in rows]}
+
 @app.get("/v1/actions/pending", dependencies=[Depends(verify_api_key)])
 def pending_actions():
     with db() as con:
