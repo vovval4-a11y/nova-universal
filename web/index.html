@@ -19,6 +19,7 @@ button,input,textarea,select{font:inherit}button{border:0;border-radius:11px;pad
 <button class="active" data-view="chat">✧ ИИ-агент</button>
 <button data-view="apps">▦ Приложения</button>
 <button data-view="memory">◈ Память</button>
+<button data-view="files">▤ Файлы</button>
 <button data-view="settings">⚙ Настройки</button>
 </nav>
 <div class="side-bottom">NOVA Agent Platform<br><span id="connectionLabel">Сервер не подключён</span><br><br>Доступы выдаются отдельно для каждого источника. Подключение можно отозвать.</div>
@@ -45,6 +46,15 @@ button,input,textarea,select{font:inherit}button{border:0;border-radius:11px;pad
 <div class="card" style="margin-top:14px"><h2>Добавить запись вручную</h2><input class="field" id="memoryTitle" placeholder="Название" style="margin-bottom:9px"><textarea class="field" id="memoryContent" placeholder="Текст записи"></textarea><button id="memorySave" style="margin-top:9px">Сохранить в память</button><div class="toast" id="memoryMsg"></div></div>
 </section>
 
+
+<section class="view" id="view-files">
+<div class="hero"><h1>Файлы твоего компьютера</h1><p class="muted">NOVA индексирует только папки, которые ты сам явно добавил. Оригинальные файлы не перемещаются и не изменяются.</p></div>
+<div class="card"><h2>1. Добавить папку</h2><p class="muted small">Windows: например, C:\\Users\\Имя\\Documents. Не выбирай системные каталоги, профили браузеров или папки с паролями.</p><div class="row"><input class="field" id="folderPath" placeholder="Полный путь к выбранной папке" style="flex:1"><button id="addFolder">Добавить папку</button></div><div class="toast" id="folderMsg"></div></div>
+<div class="card" style="margin-top:14px"><div class="section-title"><h2>2. Разрешённые папки</h2><button class="secondary" id="refreshFolders">Обновить</button></div><div id="folderList" class="memory-list"><div class="empty">Пока папки не добавлены.</div></div></div>
+<div class="card" style="margin-top:14px"><h2>3. Поиск по содержимому</h2><div class="row"><input class="field" id="fileQuery" placeholder="Например: договор, дедлайн проекта, покупка билетов" style="flex:1"><button id="fileSearch">Найти</button></div><div id="fileResults" class="memory-list"><div class="empty">Сначала добавь папку и запусти индексацию.</div></div></div>
+<p class="muted small">Поддерживаются TXT, MD, CSV, JSON, HTML, PDF, DOCX, XLSX и PPTX. Индексация запускается вручную; постоянное фоновое отслеживание изменений ещё не включено.</p>
+</section>
+
 <section class="view" id="view-settings">
 <div class="hero"><h1>Настройки NOVA</h1><p class="muted">Подключение интерфейса к личному backend. Не вводи сюда пароль от Telegram, Google или других сервисов — авторизация должна происходить на стороне их официальных страниц.</p></div>
 <div class="card"><h2>Подключение сервера</h2><label class="small muted">Адрес API</label><input class="field" id="apiUrl" placeholder="http://127.0.0.1:8000" style="margin:6px 0 12px"><label class="small muted">Ключ NOVA API (если настроен)</label><input class="field" id="apiKey" type="password" placeholder="NOVA API key" style="margin:6px 0 12px"><div class="row"><button id="saveConfig">Сохранить и проверить</button><button class="secondary" id="clearConfig">Отключить</button></div><div class="toast" id="configMsg" style="margin-top:10px"></div></div>
@@ -63,7 +73,7 @@ $('apiUrl').value=api;$('apiKey').value=key;
 function headers(){const h={'Content-Type':'application/json'};if(key)h['X-NOVA-API-Key']=key;return h}
 async function request(path,opts={}){const res=await fetch(api.replace(/\/$/,'')+path,{...opts,headers:{...headers(),...(opts.headers||{})}});let body={};try{body=await res.json()}catch{}if(!res.ok)throw Error(body.detail||('HTTP '+res.status));return body}
 function status(text,ok=false){$('serverStatus').textContent=(ok?'● ':'● ')+text;$('serverStatus').style.color=ok?'var(--green)':'var(--amber)';$('connectionLabel').textContent=text}
-function showView(name){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===name));if(name==='apps')loadApps()}
+function showView(name){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===name));if(name==='apps')loadApps();if(name==='files')loadFolders()}
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>showView(b.dataset.view));
 async function health(){try{const h=await request('/health');status('Backend доступен · '+h.version,true);$('agentMode').textContent='Backend online';return true}catch(e){status('Сервер не подключён');$('agentMode').textContent='Backend offline';return false}}
 async function loadApps(){try{const r=await request('/v1/integrations');catalog=r.items||[];renderApps()}catch(e){$('appsGrid').innerHTML='<div class="empty">Не удалось загрузить каталог: '+escapeHtml(e.message)+'. Проверь адрес API и запусти backend.</div>';$('appsSummary').textContent='Нет соединения'}}
@@ -84,5 +94,12 @@ $('send').onclick=async()=>{const prompt=$('prompt').value.trim();if(!prompt)ret
 $('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}});
 $('memorySave').onclick=async()=>{const title=$('memoryTitle').value.trim(),content=$('memoryContent').value.trim();if(!title&&!content){$('memoryMsg').textContent='Добавь название или текст.';return}try{await request('/v1/memories',{method:'POST',body:JSON.stringify({title:title||'Без названия',content,source:'manual'})});$('memoryMsg').textContent='Запись сохранена на backend.';$('memoryTitle').value='';$('memoryContent').value=''}catch(e){$('memoryMsg').textContent='Ошибка: '+e.message}};
 $('memorySearch').onclick=async()=>{const q=$('memoryQuery').value.trim();if(!q)return;try{const r=await request('/v1/memories/search?q='+encodeURIComponent(q));$('memoryResults').innerHTML=r.items.length?r.items.map(x=>'<div class="memory"><b>'+escapeHtml(x.title)+'</b><div class="muted small">'+escapeHtml(x.source)+'</div><p>'+escapeHtml(x.content)+'</p></div>').join(''):'<div class="empty">Совпадений нет.</div>'}catch(e){$('memoryResults').innerHTML='<div class="empty">'+escapeHtml(e.message)+'</div>'}};
+
+async function loadFolders(){try{const r=await request('/v1/device/locations');$('folderList').innerHTML=r.items.length?r.items.map(x=>'<div class="memory"><b>'+escapeHtml(x.path)+'</b><div class="muted small">В индексе: '+x.files+' файлов</div><div class="row" style="margin-top:9px"><button data-scan="'+x.id+'">Индексировать / обновить</button><button class="danger" data-remove-folder="'+x.id+'">Удалить индекс</button></div></div>').join(''):'<div class="empty">Папки ещё не добавлены.</div>'}catch(e){$('folderList').innerHTML='<div class="empty">'+escapeHtml(e.message)+'</div>'}}
+$('addFolder').onclick=async()=>{const path=$('folderPath').value.trim();if(!path)return;try{const r=await request('/v1/device/locations',{method:'POST',body:JSON.stringify({path})});$('folderMsg').textContent=r.already_added?'Папка уже добавлена.':'Папка добавлена. Теперь запусти индексацию.';$('folderPath').value='';await loadFolders()}catch(e){$('folderMsg').textContent='Ошибка: '+e.message}};
+$('refreshFolders').onclick=loadFolders;
+$('folderList').addEventListener('click',async e=>{const scan=e.target.closest('[data-scan]');const remove=e.target.closest('[data-remove-folder]');if(scan){scan.disabled=true;scan.textContent='Индексация…';try{const r=await request('/v1/device/locations/'+scan.dataset.scan+'/scan',{method:'POST'});alert('Проверено: '+r.scanned+'; добавлено/обновлено: '+r.indexed_or_updated+'; без изменений/пропущено: '+r.unchanged_or_skipped);await loadFolders()}catch(err){alert(err.message);await loadFolders()}}if(remove){if(!confirm('Удалить индекс этой папки? Исходные файлы останутся нетронутыми.'))return;try{await request('/v1/device/locations/'+remove.dataset.removeFolder,{method:'DELETE'});await loadFolders()}catch(err){alert(err.message)}}});
+$('fileSearch').onclick=async()=>{const q=$('fileQuery').value.trim();if(!q)return;try{const r=await request('/v1/device/search?q='+encodeURIComponent(q));$('fileResults').innerHTML=r.items.length?r.items.map(x=>'<div class="memory"><b>'+escapeHtml(x.name)+'</b><div class="muted small">'+escapeHtml(x.path)+'</div><p>'+escapeHtml(x.excerpt||'')+'</p><div class="muted small">'+escapeHtml(x.modified_at)+' · '+Math.round(x.size/1024)+' КБ</div></div>').join(''):'<div class="empty">Совпадений нет.</div>'}catch(e){$('fileResults').innerHTML='<div class="empty">'+escapeHtml(e.message)+'</div>'}};
+
 health();
 </script></body></html>
