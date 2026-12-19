@@ -164,14 +164,17 @@ def _telegram_text(value: Any) -> str:
 
 @app.post("/v1/import/telegram-export", dependencies=[Depends(verify_api_key)])
 def import_telegram_export(payload: TelegramExportImport):
-    chats = payload.export.get("chats",{}).get("list",[])
+    chats_data = payload.export.get("chats") or {}
+    chats = chats_data.get("list",[]) if isinstance(chats_data,dict) else []
     imported = skipped = 0
     with db() as con:
         for chat in chats:
             if not isinstance(chat,dict): continue
             chat_id = str(chat.get("id",""))
             chat_title = str(chat.get("name") or chat.get("title") or "Telegram chat")[:250]
-            for message in chat.get("messages",[]):
+            messages = chat.get("messages",[])
+            if not isinstance(messages,list): continue
+            for message in messages:
                 if imported >= 20000: break
                 if not isinstance(message,dict) or message.get("type") not in (None,"message"):
                     skipped += 1
