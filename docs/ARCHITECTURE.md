@@ -77,3 +77,71 @@ PostgreSQL, encryption/KMS, tenant isolation, tests, monitoring, backups, rate l
 ## Current implementation truth
 
 The repository's earlier web app is a local notes prototype. This backend foundation is the first architectural step, not a finished AI agent. The initial API currently persists local integration selections, notes/memories, and agent run traces. Provider OAuth, real cross-app access, AI tool execution, and production auth still need implementation.
+
+
+## Device Intelligence — whole-device file discovery and proactive reminders
+
+This is a first-class NOVA capability, not an optional notes feature.
+
+### User experience
+
+- A Devices screen lists every paired device and the exact folders/categories NOVA is allowed to inspect.
+- "Connect device" starts a platform-specific permission flow. "Maximum access" means the broadest access the operating system and provider legitimately allow, not bypassing OS sandboxing or silently reading private app data.
+- Search accepts natural language: "find the latest maths homework PDF", "the presentation I edited last week", "documents mentioning the apartment contract".
+- Results show filename, device, folder, modified date, file type, and why the result matched. Opening a result uses the operating system's file handler.
+- A background indexer watches for changes where the OS allows it, then updates the index incrementally instead of repeatedly scanning everything.
+- The reminder engine can suggest reminders based on dates, deadlines, meeting details, invoices, assignments, and explicit commitments found in authorized content. Suggestions are shown with the original file/message citation and confidence; the user confirms before a reminder is created.
+- A dashboard shows new discoveries, duplicate candidates, upcoming extracted dates, and files that could not be indexed.
+
+### Device-specific implementation
+
+**Windows / macOS / Linux**
+- Install a signed NOVA Desktop Companion. The user chooses folders or grants OS-level full-disk permission if they explicitly want it.
+- Use filesystem watchers (for example, ReadDirectoryChangesW on Windows and FSEvents on macOS) plus a scheduled reconciliation scan.
+- Extract text and metadata from supported formats: PDF, DOCX, XLSX, PPTX, TXT, Markdown, HTML, and image OCR. Keep original files in place; index content and metadata.
+- Never index browser profiles, password stores, app sandboxes, or private application databases by default. Each location needs explicit selection and a clear permission explanation.
+
+**Android**
+- Use Android Storage Access Framework for user-selected folders and documents, plus separately requested media permissions where appropriate.
+- Use MediaStore for media categories granted by the user.
+- WorkManager performs best-effort incremental indexing; Android may defer background work. Do not promise continuous whole-device scanning.
+- App-private data belonging to Telegram, WhatsApp, mail clients, and other apps is not readable merely because NOVA is installed. Use those apps' official APIs, exports, or share-to-NOVA flows.
+
+**iOS / iPadOS**
+- Use document-picker / Files-provider access to files and folders explicitly selected by the user, and Photos permission for selected photo-library access.
+- iOS sandboxing prevents NOVA from silently crawling all files or other apps' private storage. Background refresh is OS-controlled and cannot guarantee continuous scans.
+- For broad cross-app context, use provider APIs, share extensions, and explicit imports rather than claiming unrestricted device access.
+
+### Indexing pipeline
+
+1. Discover permitted locations and record the permission grant and device identity.
+2. Enumerate files and collect safe metadata (path, name, size, MIME/type, timestamps, hash).
+3. Extract text using format-specific parsers; OCR images only when enabled.
+4. Chunk and index text; attach device, file path, modification time, content hash, and permission provenance to every chunk.
+5. Deduplicate by content hash while preserving all known file locations.
+6. Re-index changed files and remove stale index entries when files disappear or access is revoked.
+7. Search with lexical + semantic retrieval; return exact file locations and relevance explanations.
+8. Detect candidate dates/tasks and create reminder suggestions, never silently turning uncertain text into calendar events.
+
+### Proactive reminder safeguards
+
+- Distinguish a definite deadline ("submit by Friday") from a vague date mention ("Friday might work").
+- Show the source excerpt, file name, date interpretation, and confidence.
+- Ask the user to confirm time zone and reminder timing when ambiguous.
+- Avoid duplicate reminders and allow dismiss/snooze/edit.
+- Do not infer sensitive personal conclusions from files. The user can exclude folders, file types, and individual documents.
+- Provide pause, per-folder controls, a full activity log, and delete-index controls.
+
+### Core entities to add
+
+Device, DevicePermission, IndexedLocation, IndexedFile, FileVersion, ExtractedChunk, IndexJob, ReminderCandidate, Reminder, and DeviceAuditEvent. All entities are scoped to a user and device; no global shared index.
+
+### Release acceptance criteria
+
+- Find a file by partial name, content phrase, file type, approximate date, and semantic description.
+- Show a verified path and open the correct file on the originating device.
+- Incrementally detect file creation, edits, renames, and deletion in permitted locations.
+- Work offline for local search after indexing.
+- Create a reminder only after presenting the evidence and receiving confirmation.
+- Revoke a folder/device permission and delete its indexed content on request.
+- Display clear platform limitations instead of claiming full access where an OS does not provide it.
