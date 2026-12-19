@@ -67,3 +67,25 @@ def test_explicit_folder_indexing_and_search(tmp_path):
     assert removed.status_code == 200
     assert (folder / "project-note.txt").exists()
     assert removed.json()["original_files_deleted"] is False
+
+def test_agent_tool_call_creates_pending_approval_only(monkeypatch):
+    import json
+    from app import main as main_module
+
+    monkeypatch.setenv("AI_API_KEY", "test-provider-key")
+    responses = [
+        {"choices":[{"message":{
+            "role":"assistant",
+            "tool_calls":[{"id":"call-1","type":"function","function":{
+                "name":"propose_action",
+                "arguments":json.dumps({"name":"create_reminder","description":"Remind me tomorrow","arguments":{"when":"tomorrow"}})
+            }}]
+        }}]},
+        {"choices":[{"message":{"role":"assistant","content":"Я подготовил напоминание. Подтверди его перед созданием."}}]}
+    ]
+    monkeypatch.setattr(main_module,"_call_ai",lambda messages,tools: responses.pop(0))
+    response=client.post("/v1/agent/runs",json={"prompt":"Напомни мне завтра"})
+    assert response.status_code==200
+    assert response.json()["status"]=="completed"
+    pending=client.get("/v1/actions/pending")
+    assert any(item["action_name"]=="create_reminder" for item in pending.json()["items"])
