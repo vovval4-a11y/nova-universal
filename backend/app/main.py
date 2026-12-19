@@ -406,6 +406,12 @@ def _call_ai(messages: list[dict], tools: list[dict]) -> dict:
     model = os.getenv("AI_MODEL") or "gpt-4o-mini"
     payload = {"model":model,"messages":messages,
                "tools":tools,"tool_choice":"auto","temperature":0.2}
+    from urllib.parse import urlparse
+    parsed = urlparse(base)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise RuntimeError("AI_BASE_URL must be an HTTP(S) URL")
+    if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1"}:
+        raise RuntimeError("Non-local AI providers must use HTTPS")
     request = urllib.request.Request(
         base + "/chat/completions",
         data=json.dumps(payload).encode("utf-8"),
@@ -413,7 +419,8 @@ def _call_ai(messages: list[dict], tools: list[dict]) -> dict:
                  "Content-Type":"application/json"},
         method="POST")
     try:
-        with urllib.request.urlopen(request,timeout=45) as response:
+        # The URL scheme and non-local HTTPS requirement are validated above.
+        with urllib.request.urlopen(request,timeout=45) as response:  # nosec B310
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read(1000).decode("utf-8",errors="replace")
