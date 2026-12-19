@@ -37,7 +37,7 @@ origins = [x.strip() for x in os.getenv(
 ).split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
                    allow_methods=["GET", "POST", "DELETE"],
-                   allow_headers=["Content-Type", "X-NOVA-API-Key"])
+                   allow_headers=["Content-Type", "X-NOVA-API-Key", "Authorization"])
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -136,6 +136,7 @@ def _start_user_workspace(user_id: str):
 @app.post("/v1/auth/register")
 def register_account(payload: RegisterRequest, request: Request):
     try:
+        auth._secret()
         user_id, email = auth.register(payload.email, payload.password)
         _start_user_workspace(user_id)
         tokens = auth.issue_session(user_id)
@@ -150,6 +151,7 @@ def register_account(payload: RegisterRequest, request: Request):
 def login_account(payload: LoginRequest, request: Request):
     client_host = request.client.host if request.client else "unknown"
     try:
+        auth._secret()
         user_id, email = auth.login(payload.email, payload.password, client_host)
         _start_user_workspace(user_id)
         return {"user":{"id":user_id,"email":email},"tokens":auth.issue_session(user_id)}
