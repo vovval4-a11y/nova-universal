@@ -89,3 +89,14 @@ def test_agent_tool_call_creates_pending_approval_only(monkeypatch):
     assert response.json()["status"]=="completed"
     pending=client.get("/v1/actions/pending")
     assert any(item["action_name"]=="create_reminder" for item in pending.json()["items"])
+
+def test_import_telegram_json_export():
+    payload = {"chats":{"list":[{"id":123,"name":"Friends","messages":[
+        {"id":7,"type":"message","date":"2024-01-02T10:00:00","from":"Alex","text":"Please buy bread"},
+        {"id":8,"type":"service","action":"topic_created","text":""}
+    ]}]}}
+    response=client.post("/v1/import/telegram-export",json={"export":payload})
+    assert response.status_code==200
+    assert response.json()["imported"]==1
+    found=client.get("/v1/memories/search",params={"q":"bread"})
+    assert any("buy bread" in item["content"] for item in found.json()["items"])
