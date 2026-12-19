@@ -100,3 +100,9 @@ def test_import_telegram_json_export():
     assert response.json()["imported"]==1
     found=client.get("/v1/memories/search",params={"q":"bread"})
     assert any("buy bread" in item["content"] for item in found.json()["items"])
+
+def test_credential_directories_are_rejected(tmp_path):
+    private = tmp_path / ".ssh"
+    private.mkdir()
+    response = client.post("/v1/device/locations", json={"path": str(private)})
+    assert response.status_code == 400
