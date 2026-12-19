@@ -106,3 +106,69 @@ def test_credential_directories_are_rejected(tmp_path):
     private.mkdir()
     response = client.post("/v1/device/locations", json={"path": str(private)})
     assert response.status_code == 400
+
+
+def test_approved_action_creates_reminder_and_audit():
+    import json
+    import uuid
+    from datetime import datetime, timezone
+    from app import main as main_module
+
+    run_id = str(uuid.uuid4())
+    approval_id = str(uuid.uuid4())
+    with main_module.db() as con:
+        con.execute(
+            "INSERT INTO agent_runs(id,prompt,status,plan,result,created_at) VALUES(?,?,?,?,?,?)",
+            (run_id, "test reminder", "completed", "{}", "{}", main_module.now())
+        )
+        con.execute(
+            "INSERT INTO action_approvals(id,run_id,action_name,arguments,status,created_at) VALUES(?,?,?,?,?,?)",
+            (approval_id, run_id, "create_reminder",
+             json.dumps({"title":"Test reminder","details":"Created after explicit approval",
+                         "due_at":"2099-01-01T10:00:00+03:00"}),
+             "pending", main_module.now())
+        )
+
+    decision = client.post(f"/v1/actions/{approval_id}/decision", json={"decision":"approve"})
+    assert decision.status_code == 200
+    assert decision.json()["executed"] is True
+    assert decision.json()["result"]["title"] == "Test reminder"
+
+    reminders = client.get("/v1/reminders", params={"status":"scheduled"})
+    assert any(item["title"] == "Test reminder" for item in reminders.json()["items"])
+    with main_module.db() as con:
+        audit = con.execute(
+            "SELECT event_type FROM audit_events WHERE target_id=?", (approval_id,)
+        ).fetchone()
+    assert audit["event_type"] == "action.executed"
+
+
+def test_action_cannot_be_executed_twice_or_run_unknown_code():
+    import json
+    import uuid
+    from app import main as main_module
+
+    run_id = str(uuid.uuid4())
+    approval_id = str(uuid.uuid4())
+    with main_module.db() as con:
+        con.execute(
+            "INSERT INTO agent_runs(id,prompt,status,plan,result,created_at) VALUES(?,?,?,?,?,?)",
+            (run_id, "test unsupported action", "completed", "{}", "{}", main_module.now())
+        )
+        con.execute(
+            "INSERT INTO action_approvals(id,run_id,action_name,arguments,status,created_at) VALUES(?,?,?,?,?,?)",
+            (approval_id, run_id, "execute_shell_command",
+             json.dumps({"command":"echo unsafe"}), "pending", main_module.now())
+        )
+
+    response = client.post(f"/v1/actions/{approval_id}/decision", json={"decision":"approve"})
+    assert response.status_code == 400
+    assert client.post(f"/v1/actions/{approval_id}/decision", json={"decision":"reject"}).status_code == 200
+    assert client.post(f"/v1/actions/{approval_id}/decision", json={"decision":"approve"}).status_code == 409
+
+
+def test_reminder_requires_explicit_timezone():
+    response = client.post("/v1/reminders", json={
+        "title":"Timezone test", "due_at":"2099-01-01T10:00:00"
+    })
+    assert response.status_code == 400
