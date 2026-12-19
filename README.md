@@ -32,17 +32,33 @@ uvicorn app.main:app --reload --port 8000
 
 Open `http://127.0.0.1:8000/docs`. The web UI can point to this address in Settings.
 
+## Account authentication branch
+
+The `nova-multitenant-auth` branch adds:
+- email/password registration and login (passwords hashed with scrypt + random salt);
+- 15-minute HMAC-signed access tokens and rotating 30-day refresh tokens;
+- session revocation on logout and basic login attempt throttling;
+- a separate SQLite database file per account, including its memory, integrations,
+  agent runs, approvals, reminders, audit and selected-file index;
+- production mode rejects the legacy installation-wide API key by default;
+- web and Android UI account forms with session refresh.
+
+This is an initial implementation, not a completed commercial identity platform:
+email verification, password recovery, MFA, account export/deletion, PostgreSQL,
+security review and broader cross-tenant endpoint tests remain open. Local PC
+accounts are local to that backend instance; cloud sync requires a hosted backend.
+
 ## Deployment
 
-A Docker Compose + Caddy HTTPS deployment scaffold is available in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). It is intended for a trusted single-operator preview only. The current backend is not multi-tenant and must not be exposed as a public customer SaaS with a shared API key.
+A Docker Compose + Caddy HTTPS deployment scaffold is available in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). It now persists the auth database and per-account workspaces, but remains a preview and is not approved for public paid customer onboarding.
 
 ## Current implementation status
 
-The repository contains a working engineering prototype with local memory and file indexing, an OpenAI-compatible agent loop, Telegram JSON export import, approval-gated actions (currently only `create_reminder` and `save_memory` are executable), a reminders API, agent run history and an audit timeline. Reminder records are stored, but push notifications/background delivery are not implemented. The integration catalog still contains setup placeholders: it does not mean OAuth or live provider access is available. The project is **not market-ready**: there is no multi-tenant identity/isolation, hosted production backend, real provider OAuth, live Telegram personal-session connector, billing, legal/privacy workflow, signed store builds, or full device QA. The integration catalog clearly marks providers that still require setup. Do not treat a saved permission selection as a live connection.
+The repository contains a working engineering prototype with local memory and file indexing, an OpenAI-compatible agent loop, Telegram JSON export import, approval-gated actions (currently only `create_reminder` and `save_memory` are executable), reminders, run history and audit events. The account-auth branch adds registration/login, rotating sessions and per-account SQLite workspace files. Reminder records are stored, but push delivery is not implemented. The integration catalog still contains setup placeholders: saved scopes do not mean OAuth or live provider access. The project remains **not market-ready**: email verification/recovery, MFA, account export/deletion, PostgreSQL migrations, real provider OAuth, live Telegram personal-session connector, cloud sync, billing, legal/privacy workflow, signed store builds, and full device QA are still open.
 
 ## Release readiness
 
-Commercial release status: **not ready for public customer onboarding**. The current backend is a trusted single-operator preview with a shared SQLite database and installation-wide API key. It has no user accounts or tenant isolation. Do not expose it as a public SaaS or place unrelated customers' data in one instance.
+Commercial release status: **not ready for public customer onboarding**. The account-auth branch introduces per-account SQLite workspace files and personal bearer sessions, but this first-pass isolation design has not passed independent security review or full endpoint-level adversarial testing. Do not onboard paying customers or claim commercial-grade tenant isolation yet.
 
 - [Commercial release gates](docs/COMMERCIAL_RELEASE.md)
 - [Initial threat model](docs/THREAT_MODEL.md)
