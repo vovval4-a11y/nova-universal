@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from app.device_index import init_device_tables, validate_folder, scan_location, search_files
 
 load_dotenv()
 DB_PATH = Path(os.getenv("NOVA_DB_PATH", "./data/nova.db"))
@@ -64,6 +65,7 @@ def init_db() -> None:
             FOREIGN KEY(run_id) REFERENCES agent_runs(id)
         );
         """)
+        init_device_tables(con)
 init_db()
 
 def verify_api_key(x_nova_api_key: str | None = Header(default=None)) -> None:
@@ -221,3 +223,60 @@ def system_status():
     return {"mode":os.getenv("NOVA_ENV","development"),"ai_provider_configured":bool(os.getenv("AI_API_KEY")),
             "memories":memories,"integration_records":integrations,"agent_runs":runs,
             "production_ready":False}
+
+class DeviceFolderRequest(BaseModel):
+    path: str = Field(min_length=3, max_length=2048)
+
+@app.get("/v1/device/locations", dependencies=[Depends(verify_api_key)])
+def device_locations():
+    with db() as con:
+        rows = con.execute("""SELECT l.id,l.path,l.created_at,COUNT(f.id) AS files
+            FROM device_locations l LEFT JOIN device_files f ON f.location_id=l.id
+            GROUP BY l.id ORDER BY l.created_at""").fetchall()
+    return {"items":[dict(r) for r in rows]}
+
+@app.post("/v1/device/locations", dependencies=[Depends(verify_api_key)])
+def add_device_location(payload: DeviceFolderRequest):
+    try:
+        folder = validate_folder(payload.path)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc))
+    location_id = str(uuid.uuid4())
+    with db() as con:
+        existing = con.execute("SELECT id FROM device_locations WHERE path=?", (str(folder),)).fetchone()
+        if existing:
+            return {"id":existing["id"],"path":str(folder),"already_added":True}
+        con.execute("INSERT INTO device_locations(id,path,created_at) VALUES(?,?,?)",
+                    (location_id,str(folder),now()))
+    return {"id":location_id,"path":str(folder),"status":"selected_waiting_for_scan"}
+
+@app.post("/v1/device/locations/{location_id}/scan", dependencies=[Depends(verify_api_key)])
+def scan_device_location(location_id: str):
+    with db() as con:
+        row = con.execute("SELECT id,path FROM device_locations WHERE id=?", (location_id,)).fetchone()
+        if not row:
+            raise HTTPException(404,"Selected folder not found")
+        try:
+            root = validate_folder(row["path"])
+        except (ValueError, OSError):
+            raise HTTPException(409,"Selected folder is no longer available")
+        result = scan_location(con, location_id, root)
+    return {"location_id":location_id,"path":row["path"],**result}
+
+@app.get("/v1/device/search", dependencies=[Depends(verify_api_key)])
+def search_device_files(q: str, limit: int = 20):
+    with db() as con:
+        items = search_files(con,q,limit)
+    return {"items":items}
+
+@app.delete("/v1/device/locations/{location_id}", dependencies=[Depends(verify_api_key)])
+def remove_device_location(location_id: str):
+    with db() as con:
+        ids = [r["id"] for r in con.execute(
+            "SELECT id FROM device_files WHERE location_id=?", (location_id,)).fetchall()]
+        for file_id in ids:
+            con.execute("DELETE FROM device_files_fts WHERE file_id=?", (file_id,))
+        cur = con.execute("DELETE FROM device_locations WHERE id=?", (location_id,))
+    if cur.rowcount == 0:
+        raise HTTPException(404,"Selected folder not found")
+    return {"ok":True,"removed_indexed_files":len(ids),"original_files_deleted":False}
