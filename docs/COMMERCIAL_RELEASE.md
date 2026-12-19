@@ -6,7 +6,7 @@ Last reviewed: 2026-12-19
 
 **NO-GO for public customer onboarding.** Current builds are engineering previews. This document is a release gate, not a claim that the listed controls are implemented.
 
-The most important blocker is the backend data model: the current service has one shared SQLite database and an installation-wide API key. There is no account identity, tenant isolation, or per-user authorization. A public deployment would risk exposing one customer's data to another.
+The account-auth branch adds registration/login, rotating bearer sessions and per-account SQLite workspaces. This is a meaningful first isolation layer, but the service still lacks email verification/recovery, MFA, account lifecycle controls, PostgreSQL migrations and comprehensive cross-tenant security review. A public deployment remains NO-GO.
 
 ## What exists today
 
@@ -21,11 +21,12 @@ The most important blocker is the backend data model: the current service has on
 
 ## Mandatory P0 gates — before any public customer data
 
-- [ ] Replace the shared API key with individual user identity and short-lived sessions/tokens.
-- [ ] Add tenant/user ownership to every record and enforce it in every query and mutation (memories, FTS rows, files, devices, integrations, runs, approvals, reminders, audit).
-- [ ] Add automated cross-tenant authorization tests for every endpoint; prove one account cannot read, modify, enumerate, or delete another account's data.
-- [ ] Add secure registration/login, email verification, password reset, session revocation, MFA option, abuse controls, and rate limiting.
-- [ ] Move from SQLite single-instance storage to a production database with migrations, backups, restore drills, and retention controls.
+- [x] Add individual registration/login, short-lived bearer sessions and refresh-token rotation (initial implementation; needs independent review).
+- [x] Isolate application data into per-account SQLite workspace files; production legacy shared-key access is disabled by default.
+- [ ] Complete adversarial cross-tenant tests for every endpoint, including IDs, FTS indexes, files, actions, audit and device locations.
+- [ ] Add email verification, password reset, MFA option, registration abuse controls and robust rate limiting.
+- [ ] Add account export/deletion, session/device management UI and retention workflows.
+- [ ] Move from per-account SQLite prototype files to a production database with migrations, backups, restore drills, and retention controls.
 - [ ] Encrypt provider tokens and sensitive data at rest using managed keys; implement rotation and least-privilege service access.
 - [ ] Add account export, account deletion, source disconnection, imported-data deletion, and documented retention periods.
 - [ ] Complete threat modelling, dependency review, secret scanning, penetration testing, and incident-response procedures.
