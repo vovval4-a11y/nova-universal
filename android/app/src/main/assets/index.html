@@ -119,5 +119,6 @@ if(isAppleMobile){
  $('iosFilePicker').addEventListener('change',async e=>{const files=e.target.files;if(!files||!files.length)return;try{const r=await window.NOVAiOSFiles.importFiles(files);$('folderMsg').textContent='Импортировано: '+r.imported+'; пропущено: '+r.skipped+'. Файлы доступны в локальном поиске.';await loadFolders()}catch(err){$('folderMsg').textContent='Не удалось импортировать файлы: '+err.message}e.target.value=''});
 }
 
+if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 health();
 </script></body></html>
