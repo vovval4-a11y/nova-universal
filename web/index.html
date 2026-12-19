@@ -70,7 +70,8 @@ button,input,textarea,select{font:inherit}button{border:0;border-radius:11px;pad
 <div class="modal" id="connectModal"><div class="modal-box"><div class="row" style="justify-content:space-between"><h2 id="modalTitle">Подключение</h2><button class="secondary" id="modalClose">✕</button></div><p class="muted small" id="modalDescription"></p><div id="permissions"></div><div class="toast" id="connectMsg" style="margin:10px 0"></div><div class="row"><button id="confirmConnect">Продолжить</button><button class="secondary" id="cancelConnect">Отмена</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
-const isLocalHost=['localhost','127.0.0.1'].includes(location.hostname);\nlet api=localStorage.getItem('nova-api-url')||(isLocalHost?'http://127.0.0.1:8000':location.origin+'/api');
+const isLocalHost=['localhost','127.0.0.1'].includes(location.hostname);
+let api=localStorage.getItem('nova-api-url')||(isLocalHost?'http://127.0.0.1:8000':location.origin+'/api');
 let key=localStorage.getItem('nova-api-key')||'';
 let catalog=[],selected=null;
 $('apiUrl').value=api;$('apiKey').value=key;
