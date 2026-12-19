@@ -5,12 +5,16 @@ import os
 import secrets
 import sqlite3
 import uuid
+import contextvars
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from app import auth
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from app.device_index import init_device_tables, validate_folder, scan_location, search_files
@@ -21,8 +25,13 @@ if not DB_PATH.is_absolute():
     DB_PATH = (Path.cwd() / DB_PATH).resolve()
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="NOVA API", version="0.1.0",
-              description="Backend foundation for the NOVA personal AI agent.")
+app = FastAPI(title="NOVA API", version="0.2.0",
+              description="NOVA personal AI agent API with isolated user workspaces.")
+TENANT_ID = contextvars.ContextVar("nova_tenant_id", default=None)
+TENANT_INIT_LOCK = threading.Lock()
+TENANT_INITIALIZED: set[str] = set()
+TENANT_DIR = DB_PATH.parent / "tenants"
+TENANT_DIR.mkdir(parents=True, exist_ok=True)
 origins = [x.strip() for x in os.getenv(
     "NOVA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:8000"
 ).split(",") if x.strip()]
@@ -34,7 +43,9 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 def db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB_PATH)
+    tenant_id = TENANT_ID.get()
+    target = (TENANT_DIR / (tenant_id + ".db")) if tenant_id else DB_PATH
+    con = sqlite3.connect(target, timeout=20)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
@@ -78,10 +89,115 @@ def init_db() -> None:
         init_device_tables(con)
 init_db()
 
-def verify_api_key(x_nova_api_key: str | None = Header(default=None)) -> None:
+@app.middleware("http")
+async def tenant_database_middleware(request: Request, call_next):
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        identity = auth.verify_access_token(token)
+        if not identity:
+            return JSONResponse(status_code=401, content={"detail":"Invalid or expired access token"})
+        tenant_id = identity["user_id"]
+        token_ctx = TENANT_ID.set(tenant_id)
+        try:
+            if tenant_id not in TENANT_INITIALIZED:
+                with TENANT_INIT_LOCK:
+                    if tenant_id not in TENANT_INITIALIZED:
+                        init_db()
+                        TENANT_INITIALIZED.add(tenant_id)
+            request.state.nova_identity = identity
+            return await call_next(request)
+        finally:
+            TENANT_ID.reset(token_ctx)
+    return await call_next(request)
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=12, max_length=256)
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=32, max_length=256)
+
+def _start_user_workspace(user_id: str):
+    token_ctx = TENANT_ID.set(user_id)
+    try:
+        if user_id not in TENANT_INITIALIZED:
+            with TENANT_INIT_LOCK:
+                if user_id not in TENANT_INITIALIZED:
+                    init_db()
+                    TENANT_INITIALIZED.add(user_id)
+    finally:
+        TENANT_ID.reset(token_ctx)
+
+@app.post("/v1/auth/register")
+def register_account(payload: RegisterRequest, request: Request):
+    try:
+        user_id, email = auth.register(payload.email, payload.password)
+        _start_user_workspace(user_id)
+        tokens = auth.issue_session(user_id)
+        return {"user":{"id":user_id,"email":email},"tokens":tokens,
+                "email_verification":"not_configured"}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+@app.post("/v1/auth/login")
+def login_account(payload: LoginRequest, request: Request):
+    client_host = request.client.host if request.client else "unknown"
+    try:
+        user_id, email = auth.login(payload.email, payload.password, client_host)
+        _start_user_workspace(user_id)
+        return {"user":{"id":user_id,"email":email},"tokens":auth.issue_session(user_id)}
+    except ValueError as exc:
+        message = str(exc)
+        raise HTTPException(429 if message.startswith("Too many") else 401, message)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+@app.post("/v1/auth/refresh")
+def refresh_account(payload: RefreshRequest):
+    try:
+        return {"tokens":auth.refresh_session(payload.refresh_token)}
+    except ValueError as exc:
+        raise HTTPException(401, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+@app.get("/v1/auth/me")
+def current_account(request: Request):
+    identity = getattr(request.state,"nova_identity",None)
+    if not identity:
+        raise HTTPException(401,"Bearer access token required")
+    profile = auth.user_profile(identity["user_id"])
+    if not profile:
+        raise HTTPException(401,"Account is unavailable")
+    return {"user":profile}
+
+@app.post("/v1/auth/logout")
+def logout_account(request: Request):
+    identity = getattr(request.state,"nova_identity",None)
+    if not identity:
+        raise HTTPException(401,"Bearer access token required")
+    auth.revoke_session(identity["session_id"],identity["user_id"])
+    return {"ok":True}
+
+def verify_api_key(x_nova_api_key: str | None = Header(default=None),
+                   authorization: str | None = Header(default=None)) -> None:
+    if authorization and authorization.lower().startswith("bearer "):
+        if not auth.verify_access_token(authorization[7:].strip()):
+            raise HTTPException(401, "Invalid or expired access token")
+        return
     expected = os.getenv("NOVA_API_KEY", "")
+    mode = os.getenv("NOVA_ENV", "development")
+    if mode != "development" and os.getenv("NOVA_ALLOW_LEGACY_SHARED_KEY") != "true":
+        raise HTTPException(401, "A personal NOVA account token is required")
     if not expected:
-        if os.getenv("NOVA_ENV", "development") != "development":
+        if mode != "development":
             raise HTTPException(503, "NOVA_API_KEY must be configured")
         return
     if not x_nova_api_key or not secrets.compare_digest(x_nova_api_key, expected):
@@ -122,7 +238,7 @@ CATALOG = [
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service":"nova-api", "version":"0.1.0", "time":now()}
+    return {"ok": True, "service":"nova-api", "version":"0.2.0", "time":now()}
 
 @app.get("/v1/integrations", dependencies=[Depends(verify_api_key)])
 def list_integrations():
