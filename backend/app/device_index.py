@@ -116,9 +116,11 @@ def _iter_files(root: Path) -> Iterable[Path]:
                 return
 
 def scan_location(con: sqlite3.Connection, location_id: str, root: Path) -> dict:
-    scanned = indexed = skipped = 0
+    scanned = indexed = skipped = removed = 0
+    seen_paths: set[str] = set()
     for path in _iter_files(root):
         scanned += 1
+        seen_paths.add(str(path))
         try:
             stat = path.stat()
             raw = path.read_bytes()
@@ -149,8 +151,15 @@ def scan_location(con: sqlite3.Connection, location_id: str, root: Path) -> dict
             indexed += 1
         except (OSError, sqlite3.Error):
             skipped += 1
+    # Remove stale index entries for files deleted or moved since the previous scan.
+    old_rows = con.execute("SELECT id,path FROM device_files WHERE location_id=?", (location_id,)).fetchall()
+    for old in old_rows:
+        if old["path"] not in seen_paths:
+            con.execute("DELETE FROM device_files_fts WHERE file_id=?", (old["id"],))
+            con.execute("DELETE FROM device_files WHERE id=?", (old["id"],))
+            removed += 1
     return {"scanned":scanned,"indexed_or_updated":indexed,"unchanged_or_skipped":skipped,
-            "limit":MAX_FILES_PER_SCAN}
+            "removed_missing":removed,"limit":MAX_FILES_PER_SCAN}
 
 def search_files(con: sqlite3.Connection, query: str, limit: int = 20) -> list[dict]:
     terms = [t for t in re.findall(r"[\w-]{2,}", query, flags=re.UNICODE)][:12]
