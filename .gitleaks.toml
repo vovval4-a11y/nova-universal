@@ -1,0 +1,5 @@
+[[allowlists]]
+description = "Synthetic NOVA auth test fixture falsely detected as a generic API key; no production credential."
+fingerprints = [
+  "ceeee6a9602a226eb56bb803dc407ddd2224b92d:backend/tests/test_api.py:generic-api-key:179"
+]
