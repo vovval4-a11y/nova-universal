@@ -1,0 +1,26 @@
+name: Package NOVA PC
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/build-pc.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package portable PC version
+        run: |
+          mkdir -p dist/NOVA-PC
+          cp web/index.html web/manifest.json web/icon.svg web/sw.js web/START-WINDOWS.bat web/START-MAC-LINUX.sh web/PC-README.txt dist/NOVA-PC/
+          cd dist
+          zip -r NOVA-PC.zip NOVA-PC
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-PC-PORTABLE
+          path: dist/NOVA-PC.zip
+          if-no-files-found: error
