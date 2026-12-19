@@ -137,13 +137,16 @@ def _start_user_workspace(user_id: str):
 def register_account(payload: RegisterRequest, request: Request):
     try:
         auth._secret()
+        client_host = request.client.host if request.client else "unknown"
+        auth._rate_limit("register:" + client_host)
         user_id, email = auth.register(payload.email, payload.password)
         _start_user_workspace(user_id)
         tokens = auth.issue_session(user_id)
         return {"user":{"id":user_id,"email":email},"tokens":tokens,
                 "email_verification":"not_configured"}
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        message = str(exc)
+        raise HTTPException(429 if message.startswith("Too many") else 400, message)
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
 
