@@ -24,14 +24,14 @@ jobs:
           @echo off
           setlocal
           cd /d "%~dp0"
-          if not exist ".venv\\Scripts\\python.exe" (
+          if not exist ".venv\Scripts\python.exe" (
             py -3 -m venv .venv
             if errorlevel 1 python -m venv .venv
           )
-          call ".venv\\Scripts\\activate.bat"
+          call ".venv\Scripts\activate.bat"
           python -m pip install --upgrade pip
-          python -m pip install -r backend\\requirements.txt
-          start "NOVA API" cmd /k "cd /d ^"%~dp0backend^" ^&^& set NOVA_CORS_ORIGINS=http://127.0.0.1:4173,http://localhost:4173 ^&^& ..\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+          python -m pip install -r backend\requirements.txt
+          start "NOVA API" cmd /k "cd /d ^"%~dp0backend^" ^&^& set NOVA_CORS_ORIGINS=http://127.0.0.1:4173,http://localhost:4173 ^&^& ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
           timeout /t 3 /nobreak >nul
           start "" http://127.0.0.1:4173
           python -m http.server 4173 --directory web
@@ -43,11 +43,14 @@ jobs:
           Run START-NOVA-WINDOWS.bat. First launch installs Python dependencies and may take a few minutes.
           The NOVA API and web interface run locally on this computer.
           
-          Current scope: interface, local API, SQLite memory storage and lexical memory search.
-          External integrations (Telegram, Google Drive, email, calendar), full-device indexing,
-          AI model/tool execution and automatic reminder extraction are not yet implemented.
-          Select and connect only sources you explicitly authorize. Do not store passwords in NOVA.
-          Data is stored in backend/data/nova.db. To stop NOVA, close both terminal windows.
+          Current scope: interface, local API, SQLite memory, explicit folder indexing and document text search.
+          The backend supports an optional OpenAI-compatible model with tool calling for local search.
+          Telegram JSON export can be imported into NOVA memory.
+          Not implemented: live Telegram login, Google Drive/email/calendar OAuth, automatic background
+          file watching, automatic reminder extraction, multi-user cloud accounts or billing.
+          AI features require AI_BASE_URL, AI_API_KEY and AI_MODEL configured on the backend.
+          Select only sources you explicitly authorize. Never store provider passwords in NOVA.
+          Data is stored locally in backend/data/nova.db. Close both terminal windows to stop NOVA.
           EOF
           cd dist
           zip -qr NOVA-PC.zip NOVA-PC
