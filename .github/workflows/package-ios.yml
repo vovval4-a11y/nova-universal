@@ -20,7 +20,7 @@ jobs:
           test -f web/sw.js
           mkdir -p dist
           cd web
-          zip -qr ../dist/NOVA-iOS-PWA.zip .
+          zip -q ../dist/NOVA-iOS-PWA.zip index.html manifest.json sw.js icon.svg
       - uses: actions/upload-artifact@v4
         with:
           name: NOVA-iOS-PWA
