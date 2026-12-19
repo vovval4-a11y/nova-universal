@@ -1,7 +1,7 @@
 name: Package NOVA PC
 on:
   push:
-    branches: [main]
+    branches: [main, nova-multitenant-auth]
     paths:
       - "web/**"
       - "backend/**"
