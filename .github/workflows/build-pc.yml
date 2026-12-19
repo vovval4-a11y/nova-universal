@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      - "backend/**"
       - ".github/workflows/build-pc.yml"
   workflow_dispatch:
 permissions:
@@ -13,12 +14,43 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Package portable PC version
+      - name: Assemble portable PC package
+        shell: bash
         run: |
-          mkdir -p dist/NOVA-PC
-          cp web/index.html web/manifest.json web/icon.svg web/sw.js web/START-WINDOWS.bat web/START-MAC-LINUX.sh web/PC-README.txt dist/NOVA-PC/
+          mkdir -p dist/NOVA-PC/web dist/NOVA-PC/backend
+          cp -R web/. dist/NOVA-PC/web/
+          cp -R backend/. dist/NOVA-PC/backend/
+          cat > dist/NOVA-PC/START-NOVA-WINDOWS.bat <<'EOF'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          if not exist ".venv\\Scripts\\python.exe" (
+            py -3 -m venv .venv
+            if errorlevel 1 python -m venv .venv
+          )
+          call ".venv\\Scripts\\activate.bat"
+          python -m pip install --upgrade pip
+          python -m pip install -r backend\\requirements.txt
+          start "NOVA API" cmd /k "cd /d ^"%~dp0backend^" ^&^& set NOVA_CORS_ORIGINS=http://127.0.0.1:4173,http://localhost:4173 ^&^& ..\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+          timeout /t 3 /nobreak >nul
+          start "" http://127.0.0.1:4173
+          python -m http.server 4173 --directory web
+          EOF
+          cat > dist/NOVA-PC/README-PC.txt <<'EOF'
+          NOVA PC — portable development build
+          
+          Requirements: Windows 10/11 and Python 3.10+ installed.
+          Run START-NOVA-WINDOWS.bat. First launch installs Python dependencies and may take a few minutes.
+          The NOVA API and web interface run locally on this computer.
+          
+          Current scope: interface, local API, SQLite memory storage and lexical memory search.
+          External integrations (Telegram, Google Drive, email, calendar), full-device indexing,
+          AI model/tool execution and automatic reminder extraction are not yet implemented.
+          Select and connect only sources you explicitly authorize. Do not store passwords in NOVA.
+          Data is stored in backend/data/nova.db. To stop NOVA, close both terminal windows.
+          EOF
           cd dist
-          zip -r NOVA-PC.zip NOVA-PC
+          zip -qr NOVA-PC.zip NOVA-PC
       - uses: actions/upload-artifact@v4
         with:
           name: NOVA-PC-PORTABLE
