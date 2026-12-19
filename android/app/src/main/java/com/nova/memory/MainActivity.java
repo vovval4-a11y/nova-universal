@@ -33,6 +33,8 @@ import java.util.UUID;
 
 public class MainActivity extends Activity {
     private static final int PICK_TREE = 4102;
+    private static final int PICK_FILES = 4103;
+    private android.webkit.ValueCallback<Uri[]> filePathCallback;
     private static final int MAX_FILES = 2500;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private WebView web;
@@ -67,7 +69,22 @@ public class MainActivity extends Activity {
                 return assetLoader.shouldInterceptRequest(request.getUrl());
             }
         });
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view,
+                android.webkit.ValueCallback<Uri[]> callback,
+                FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = callback;
+                try {
+                    Intent intent = params.createIntent();
+                    startActivityForResult(intent, PICK_FILES);
+                    return true;
+                } catch (Exception ex) {
+                    filePathCallback = null;
+                    return false;
+                }
+            }
+        });
         setContentView(web);
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
@@ -127,6 +144,23 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_FILES) {
+            if (filePathCallback != null) {
+                Uri[] results = null;
+                if (resultCode == RESULT_OK && data != null) {
+                    if (data.getClipData() != null) {
+                        int n = data.getClipData().getItemCount();
+                        results = new Uri[n];
+                        for (int i = 0; i < n; i++) results[i] = data.getClipData().getItemAt(i).getUri();
+                    } else if (data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                    }
+                }
+                filePathCallback.onReceiveValue(results);
+                filePathCallback = null;
+            }
+            return;
+        }
         if (requestCode != PICK_TREE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri treeUri = data.getData();
         int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
