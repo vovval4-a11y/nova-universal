@@ -32,6 +32,10 @@ uvicorn app.main:app --reload --port 8000
 
 Open `http://127.0.0.1:8000/docs`. The web UI can point to this address in Settings.
 
+## Deployment
+
+A Docker Compose + Caddy HTTPS deployment scaffold is available in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). It is intended for a trusted single-operator preview only. The current backend is not multi-tenant and must not be exposed as a public customer SaaS with a shared API key.
+
 ## Current implementation status
 
 The repository contains a working engineering prototype with local memory and file indexing, an OpenAI-compatible agent loop, Telegram JSON export import, approval-gated actions (currently only `create_reminder` and `save_memory` are executable), a reminders API, agent run history and an audit timeline. Reminder records are stored, but push notifications/background delivery are not implemented. The integration catalog still contains setup placeholders: it does not mean OAuth or live provider access is available. The project is **not market-ready**: there is no multi-tenant identity/isolation, hosted production backend, real provider OAuth, live Telegram personal-session connector, billing, legal/privacy workflow, signed store builds, or full device QA. The integration catalog clearly marks providers that still require setup. Do not treat a saved permission selection as a live connection.
