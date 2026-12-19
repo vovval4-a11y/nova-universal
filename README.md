@@ -34,8 +34,18 @@ Open `http://127.0.0.1:8000/docs`. The web UI can point to this address in Setti
 
 ## Current implementation status
 
-The repository now contains the first backend and product-interface foundation. It is **not yet a fully working AI agent**: provider OAuth, real Telegram personal-history access, Google/YouTube adapters, local desktop indexing, model planning/tool calling, secure user accounts, cloud sync and production deployment remain to be implemented. The integration catalog clearly marks providers that still require setup. Do not treat a saved permission selection as a live connection.
+The repository contains a working engineering prototype with local memory and file indexing, an OpenAI-compatible agent loop, Telegram JSON export import, approval-gated actions (currently only `create_reminder` and `save_memory` are executable), a reminders API, agent run history and an audit timeline. Reminder records are stored, but push notifications/background delivery are not implemented. The integration catalog still contains setup placeholders: it does not mean OAuth or live provider access is available. The project is **not market-ready**: there is no multi-tenant identity/isolation, hosted production backend, real provider OAuth, live Telegram personal-session connector, billing, legal/privacy workflow, signed store builds, or full device QA. The integration catalog clearly marks providers that still require setup. Do not treat a saved permission selection as a live connection.
 
 ## Security
 
 Never put provider secrets or model API keys in the browser or APK. Use official provider authorization flows, least-privilege scopes, encrypted server-side token storage, per-user isolation, revocation and explicit confirmation before consequential writes.
+
+
+## New agent operations API
+
+- `GET /v1/actions/pending` — list proposals waiting for the user.
+- `POST /v1/actions/{id}/decision` — approve or reject a proposal. Approval executes only the hard-coded safe allowlist: `create_reminder` and `save_memory`. Other action names are rejected.
+- `GET /v1/reminders`, `POST /v1/reminders`, `POST /v1/reminders/{id}/complete` — manage reminder records. Times must include an ISO-8601 timezone offset.
+- `GET /v1/agent/runs` and `GET /v1/audit` — inspect run history and action audit events.
+
+Approval does not imply that an external email, Telegram message, calendar event, or payment has been sent. Those external connectors and execution adapters are not implemented.
