@@ -50,6 +50,8 @@ def validate_folder(raw_path: str) -> Path:
         raise ValueError("Выбранный путь не является папкой")
     if path == Path(path.anchor):
         raise ValueError("Нельзя индексировать корень диска целиком")
+    if path.name.lower() in SKIP_DIRS:
+        raise ValueError("Эта системная или приватная папка исключена из индекса NOVA")
     low = str(path).lower()
     blocked = ("\\windows", "\\program files", "\\program files (x86)",
                "/system", "/proc", "/sys", "/dev", "/etc", "/var")
@@ -106,7 +108,10 @@ def _iter_files(root: Path) -> Iterable[Path]:
                    and not (Path(current) / d).is_symlink()]
         for name in files:
             p = Path(current) / name
-            if p.is_symlink() or p.suffix.lower() not in ALLOWED_EXTENSIONS:
+            sensitive_name = p.name.lower()
+            if (p.is_symlink() or p.suffix.lower() not in ALLOWED_EXTENSIONS
+                or sensitive_name in {".env","credentials","secrets","id_rsa","id_ed25519"}
+                or p.suffix.lower() in {".pem",".key",".p12",".pfx",".kdbx"}):
                 continue
             try:
                 if p.stat().st_size > MAX_FILE_BYTES:
