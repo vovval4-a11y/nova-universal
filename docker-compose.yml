@@ -1,0 +1,43 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      NOVA_ENV: production
+      NOVA_DB_PATH: /data/nova.db
+      NOVA_CORS_ORIGINS: https://${NOVA_DOMAIN}
+    volumes:
+      - nova_data:/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NOVA_DOMAIN: ${NOVA_DOMAIN:?Set NOVA_DOMAIN to a domain pointing at this server}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  nova_data:
+  caddy_data:
+  caddy_config:
