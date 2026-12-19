@@ -23,7 +23,7 @@ a public service.
    Set `AI_BASE_URL` and `AI_MODEL` if using another compatible provider.
 5. Restrict filesystem permissions on `backend/.env`; never commit it.
 6. Start with `docker compose up -d --build`.
-7. Check `https://your-domain.example/health`.
+7. Check `https://your-domain.example/api/health`.
 
 The browser uses the same-origin `/api` path on hosted clients. Caddy strips
 that prefix before proxying to FastAPI. Local PC development continues to use
