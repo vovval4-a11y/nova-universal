@@ -321,6 +321,29 @@ def system_status():
 class DeviceFolderRequest(BaseModel):
     path: str = Field(min_length=3, max_length=2048)
 
+
+@app.post("/v1/device/select-folder", dependencies=[Depends(verify_api_key)])
+def select_device_folder():
+    # Native folder picker is available only when NOVA Desktop runs on a
+    # machine with a graphical session. Mobile clients must use their OS picker.
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        selected_path = filedialog.askdirectory(title="Выбери папку для индексации NOVA")
+        root.destroy()
+    except Exception as exc:
+        raise HTTPException(503,"Системный выбор папки недоступен: "+type(exc).__name__)
+    if not selected_path:
+        return {"cancelled":True}
+    try:
+        folder = validate_folder(selected_path)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(400,str(exc))
+    return {"cancelled":False,"path":str(folder)}
+
 @app.get("/v1/device/locations", dependencies=[Depends(verify_api_key)])
 def device_locations():
     with db() as con:
