@@ -8,6 +8,7 @@ services:
     environment:
       NOVA_ENV: production
       NOVA_DB_PATH: /data/nova.db
+      NOVA_AUTH_DB_PATH: /data/auth.db
       NOVA_CORS_ORIGINS: https://${NOVA_DOMAIN}
     volumes:
       - nova_data:/data
