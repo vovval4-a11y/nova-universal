@@ -171,32 +171,126 @@ def search_memories(q: str, limit: int = 20):
             WHERE memories_fts MATCH ? ORDER BY rank LIMIT ?""",(fts_query,limit)).fetchall()
     return {"items":[{**dict(r),"metadata":json.loads(r["metadata"])} for r in rows]}
 
+
+def _agent_tool_search_memories(query: str) -> dict:
+    terms = [t for t in query.split() if len(t) > 1][:10]
+    if not terms:
+        return {"items":[]}
+    fts = " AND ".join('"' + t.replace('"','""') + '"' for t in terms)
+    with db() as con:
+        rows = con.execute("""SELECT m.id,m.source,m.title,m.content,m.created_at
+            FROM memories_fts f JOIN memories m ON m.id=f.memory_id
+            WHERE memories_fts MATCH ? ORDER BY rank LIMIT 8""",(fts,)).fetchall()
+    return {"items":[dict(r) for r in rows]}
+
+def _agent_tool_search_files(query: str) -> dict:
+    with db() as con:
+        return {"items":search_files(con,query,10)}
+
+def _agent_tool_propose_action(name: str, description: str, arguments: dict, run_id: str) -> dict:
+    approval_id = str(uuid.uuid4())
+    with db() as con:
+        con.execute("""INSERT INTO action_approvals
+            (id,run_id,action_name,arguments,status,created_at)
+            VALUES(?,?,?,?,?,?)""",
+            (approval_id,run_id,name,json.dumps({"description":description,**arguments},ensure_ascii=False),
+             "pending",now()))
+    return {"approval_id":approval_id,"status":"pending_user_confirmation",
+            "message":"Действие только предложено. Оно не будет выполнено без подтверждения пользователя."}
+
+def _call_ai(messages: list[dict], tools: list[dict]) -> dict:
+    import urllib.request
+    import urllib.error
+    base = os.getenv("AI_BASE_URL","https://api.openai.com/v1").rstrip("/")
+    payload = {"model":os.getenv("AI_MODEL","gpt-4o-mini"),"messages":messages,
+               "tools":tools,"tool_choice":"auto","temperature":0.2}
+    request = urllib.request.Request(
+        base + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization":"Bearer "+os.getenv("AI_API_KEY",""),
+                 "Content-Type":"application/json"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(request,timeout=45) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(1000).decode("utf-8",errors="replace")
+        raise RuntimeError("AI provider returned HTTP "+str(exc.code)+": "+detail[:400])
+    except Exception as exc:
+        raise RuntimeError("AI provider connection failed: "+type(exc).__name__)
+
+AGENT_TOOLS = [
+ {"type":"function","function":{"name":"search_memories","description":"Search the user's NOVA memories. Use when relevant to the request.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}},
+ {"type":"function","function":{"name":"search_device_files","description":"Search documents in folders explicitly indexed by the user.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}},
+ {"type":"function","function":{"name":"propose_action","description":"Create a proposed action that must be approved by the user; never claims it has been executed.","parameters":{"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string"},"arguments":{"type":"object"}},"required":["name","description","arguments"]}}}
+]
+
 @app.post("/v1/agent/runs", dependencies=[Depends(verify_api_key)])
 def create_agent_run(payload: AgentRequest):
     run_id, timestamp = str(uuid.uuid4()), now()
-    terms = [t for t in payload.prompt.split() if len(t) > 2][:8]
-    matches = []
-    if terms:
-        try:
-            q = " ".join('"' + t.replace('"','""') + '"' for t in terms)
-            with db() as con:
-                rows = con.execute("""SELECT m.id,m.source,m.title,m.content
-                    FROM memories_fts f JOIN memories m ON m.id=f.memory_id
-                    WHERE memories_fts MATCH ? ORDER BY rank LIMIT 8""",(q,)).fetchall()
-            matches = [dict(r) for r in rows]
-        except sqlite3.OperationalError:
-            matches = []
-    plan = {"steps":[{"type":"understand","status":"complete"},
-                     {"type":"search_connected_sources","status":"blocked" if not matches else "complete"},
-                     {"type":"synthesize","status":"waiting_for_model"}],
-            "matched_memories":len(matches),
-            "requires_model_provider":not bool(os.getenv("AI_API_KEY"))}
-    result = {"message":"NOVA Agent Core is initialized. The request was recorded and local memory was searched. Configure an AI provider and real connectors to enable autonomous planning and cross-app actions.",
-              "memory_matches":matches}
     with db() as con:
         con.execute("INSERT INTO agent_runs(id,prompt,status,plan,result,created_at) VALUES(?,?,?,?,?,?)",
-                    (run_id,payload.prompt,"needs_configuration",json.dumps(plan),json.dumps(result,ensure_ascii=False),timestamp))
-    return {"id":run_id,"status":"needs_configuration","plan":plan,"result":result}
+                    (run_id,payload.prompt,"running","{}",None,timestamp))
+    if not os.getenv("AI_API_KEY"):
+        plan = {"steps":[{"type":"understand","status":"complete"},
+                         {"type":"search_local_sources","status":"available"},
+                         {"type":"reason_and_respond","status":"blocked"}],
+                "requires_model_provider":True,
+                "available_tools":["search_memories","search_device_files","propose_action"]}
+        result = {"message":"Локальные инструменты NOVA готовы, но ИИ-модель не настроена. Добавь AI_API_KEY и AI_MODEL на сервере, чтобы включить рассуждение и вызов инструментов.",
+                  "memory_matches":_agent_tool_search_memories(payload.prompt).get("items",[])}
+        with db() as con:
+            con.execute("UPDATE agent_runs SET status=?,plan=?,result=? WHERE id=?",
+                        ("needs_configuration",json.dumps(plan),json.dumps(result,ensure_ascii=False),run_id))
+        return {"id":run_id,"status":"needs_configuration","plan":plan,"result":result}
+    system = ("Ты NOVA — персональный ИИ-агент. Отвечай на русском, если пользователь пишет по-русски. "
+              "Используй инструменты для поиска только по источникам, явно подключённым пользователем. "
+              "Не утверждай, что видел источник, если инструмент его не вернул. "
+              "Любое внешнее действие только предложи через propose_action; никогда не исполняй его сам. "
+              "Всегда кратко указывай, какие источники использовал, и отмечай неопределённость.")
+    messages = [{"role":"system","content":system},{"role":"user","content":payload.prompt}]
+    tool_count = 0
+    sources = []
+    try:
+        while tool_count < 8:
+            response = _call_ai(messages,AGENT_TOOLS)
+            choice = response.get("choices",[{}])[0].get("message",{})
+            calls = choice.get("tool_calls") or []
+            if not calls:
+                answer = choice.get("content") or "Модель не вернула текстовый ответ."
+                break
+            messages.append(choice)
+            for call in calls:
+                fn = call.get("function",{})
+                name = fn.get("name")
+                args = json.loads(fn.get("arguments") or "{}")
+                if name == "search_memories":
+                    output = _agent_tool_search_memories(str(args.get("query","")))
+                    if output["items"]: sources.append("NOVA memory")
+                elif name == "search_device_files":
+                    output = _agent_tool_search_files(str(args.get("query","")))
+                    if output["items"]: sources.append("selected local files")
+                elif name == "propose_action":
+                    output = _agent_tool_propose_action(str(args.get("name","proposed_action")),
+                        str(args.get("description","")),args.get("arguments") or {},run_id)
+                else:
+                    output = {"error":"Unknown tool"}
+                messages.append({"role":"tool","tool_call_id":call.get("id"),"content":json.dumps(output,ensure_ascii=False)})
+                tool_count += 1
+        else:
+            answer = "Достигнут лимит вызовов инструментов. Уточни задачу или раздели её на несколько шагов."
+        plan = {"steps":[{"type":"reasoning_and_tool_use","status":"complete"}],
+                "tool_calls":tool_count,"sources":sorted(set(sources))}
+        result = {"message":answer,"sources":sorted(set(sources))}
+        status_value = "completed"
+    except Exception as exc:
+        plan = {"steps":[{"type":"model_request","status":"failed"}],"error":str(exc)[:500]}
+        result = {"message":"Не удалось выполнить запрос через настроенную ИИ-модель. Проверь AI_BASE_URL, AI_MODEL и ключ провайдера."}
+        status_value = "provider_error"
+    with db() as con:
+        con.execute("UPDATE agent_runs SET status=?,plan=?,result=? WHERE id=?",
+                    (status_value,json.dumps(plan),json.dumps(result,ensure_ascii=False),run_id))
+    return {"id":run_id,"status":status_value,"plan":plan,"result":result}
 
 @app.get("/v1/agent/runs/{run_id}", dependencies=[Depends(verify_api_key)])
 def get_agent_run(run_id: str):
