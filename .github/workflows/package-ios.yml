@@ -1,7 +1,7 @@
 name: Package NOVA iOS PWA
 on:
   push:
-    branches: [main]
+    branches: [main, nova-multitenant-auth]
     paths:
       - "web/**"
       - ".github/workflows/package-ios.yml"
