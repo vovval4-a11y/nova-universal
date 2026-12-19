@@ -44,3 +44,26 @@ def test_unknown_permission_is_rejected():
         "provider": "notes", "scopes": ["admin.everything"]
     })
     assert response.status_code == 400
+
+def test_explicit_folder_indexing_and_search(tmp_path):
+    folder = tmp_path / "chosen-documents"
+    folder.mkdir()
+    (folder / "project-note.txt").write_text(
+        "NOVA project deadline is next Friday", encoding="utf-8"
+    )
+    added = client.post("/v1/device/locations", json={"path": str(folder)})
+    assert added.status_code == 200
+    location_id = added.json()["id"]
+
+    scanned = client.post(f"/v1/device/locations/{location_id}/scan")
+    assert scanned.status_code == 200
+    assert scanned.json()["indexed_or_updated"] == 1
+
+    found = client.get("/v1/device/search", params={"q": "project deadline"})
+    assert found.status_code == 200
+    assert any("project-note.txt" in item["path"] for item in found.json()["items"])
+
+    removed = client.delete(f"/v1/device/locations/{location_id}")
+    assert removed.status_code == 200
+    assert (folder / "project-note.txt").exists()
+    assert removed.json()["original_files_deleted"] is False
