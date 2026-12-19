@@ -204,7 +204,9 @@ def test_account_auth_and_tenant_isolation(monkeypatch):
     assert client.post("/v1/auth/refresh",json={
         "refresh_token":a.json()["tokens"]["refresh_token"]
     }).status_code==401
-    assert client.get("/v1/memories/search",headers=headers_a,params={"q":"blue whale"}).status_code==401
-    assert client.get("/v1/memories/search",headers={
-        "Authorization":"Bearer "+refreshed.json()["tokens"]["access_token"]
-    },params={"q":"blue whale"}).status_code==200
+    # Rotating a refresh token does not invalidate already-issued short-lived access tokens.
+    assert client.get("/v1/memories/search",headers=headers_a,params={"q":"blue whale"}).status_code==200
+    refreshed_headers={"Authorization":"Bearer "+refreshed.json()["tokens"]["access_token"]}
+    assert client.get("/v1/memories/search",headers=refreshed_headers,params={"q":"blue whale"}).status_code==200
+    assert client.post("/v1/auth/logout",headers=refreshed_headers).status_code==200
+    assert client.get("/v1/memories/search",headers=refreshed_headers,params={"q":"blue whale"}).status_code==401
