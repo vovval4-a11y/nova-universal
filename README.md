@@ -40,6 +40,16 @@ A Docker Compose + Caddy HTTPS deployment scaffold is available in [`docs/DEPLOY
 
 The repository contains a working engineering prototype with local memory and file indexing, an OpenAI-compatible agent loop, Telegram JSON export import, approval-gated actions (currently only `create_reminder` and `save_memory` are executable), a reminders API, agent run history and an audit timeline. Reminder records are stored, but push notifications/background delivery are not implemented. The integration catalog still contains setup placeholders: it does not mean OAuth or live provider access is available. The project is **not market-ready**: there is no multi-tenant identity/isolation, hosted production backend, real provider OAuth, live Telegram personal-session connector, billing, legal/privacy workflow, signed store builds, or full device QA. The integration catalog clearly marks providers that still require setup. Do not treat a saved permission selection as a live connection.
 
+## Release readiness
+
+Commercial release status: **not ready for public customer onboarding**. The current backend is a trusted single-operator preview with a shared SQLite database and installation-wide API key. It has no user accounts or tenant isolation. Do not expose it as a public SaaS or place unrelated customers' data in one instance.
+
+- [Commercial release gates](docs/COMMERCIAL_RELEASE.md)
+- [Initial threat model](docs/THREAT_MODEL.md)
+- [Security reporting and secret handling](SECURITY.md)
+
+A successful build is not proof of production security or store approval. Current Android CI produces a debug APK; iOS CI packages a PWA, not a native IPA. See the release gates for the required credentials, tests, and approvals.
+
 ## Security
 
 Never put provider secrets or model API keys in the browser or APK. Use official provider authorization flows, least-privilege scopes, encrypted server-side token storage, per-user isolation, revocation and explicit confirmation before consequential writes.
