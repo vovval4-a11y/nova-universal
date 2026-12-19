@@ -1,0 +1,28 @@
+name: Package NOVA iOS PWA
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/package-ios.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and package installable web app
+        run: |
+          test -f web/index.html
+          test -f web/manifest.json
+          test -f web/sw.js
+          mkdir -p dist
+          cd web
+          zip -qr ../dist/NOVA-iOS-PWA.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-iOS-PWA
+          path: dist/NOVA-iOS-PWA.zip
+          if-no-files-found: error
