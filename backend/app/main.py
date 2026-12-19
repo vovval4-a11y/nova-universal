@@ -147,6 +147,64 @@ def disconnect_integration(provider: str):
         raise HTTPException(404, "Integration not found")
     return {"ok":True,"provider":provider}
 
+
+class TelegramExportImport(BaseModel):
+    export: dict[str, Any]
+
+def _telegram_text(value: Any) -> str:
+    if isinstance(value,str):
+        return value
+    if isinstance(value,list):
+        parts=[]
+        for item in value:
+            if isinstance(item,str): parts.append(item)
+            elif isinstance(item,dict) and isinstance(item.get("text"),str): parts.append(item["text"])
+        return "".join(parts)
+    return ""
+
+@app.post("/v1/import/telegram-export", dependencies=[Depends(verify_api_key)])
+def import_telegram_export(payload: TelegramExportImport):
+    chats = payload.export.get("chats",{}).get("list",[])
+    imported = skipped = 0
+    with db() as con:
+        for chat in chats:
+            if not isinstance(chat,dict): continue
+            chat_id = str(chat.get("id",""))
+            chat_title = str(chat.get("name") or chat.get("title") or "Telegram chat")[:250]
+            for message in chat.get("messages",[]):
+                if imported >= 20000: break
+                if not isinstance(message,dict) or message.get("type") not in (None,"message"):
+                    skipped += 1
+                    continue
+                text_value = _telegram_text(message.get("text"))
+                if not text_value.strip():
+                    skipped += 1
+                    continue
+                message_id = str(message.get("id",""))
+                source_item_id = chat_id+":"+message_id
+                exists = con.execute("SELECT id FROM memories WHERE source=? AND source_item_id=?",
+                                     ("telegram_export",source_item_id)).fetchone()
+                if exists:
+                    skipped += 1
+                    continue
+                sender = str(message.get("from") or message.get("actor") or "Unknown")
+                date = str(message.get("date") or "")
+                title = "Telegram · "+chat_title+" · "+date[:32]
+                content = sender+": "+text_value[:12000]
+                memory_id = str(uuid.uuid4())
+                metadata = {"chat_id":chat_id,"chat_title":chat_title,"message_id":message_id,
+                            "sender":sender,"date":date}
+                con.execute("""INSERT INTO memories(id,source,source_item_id,title,content,metadata,created_at)
+                    VALUES(?,?,?,?,?,?,?)""",
+                    (memory_id,"telegram_export",source_item_id,title,content,
+                     json.dumps(metadata,ensure_ascii=False),now()))
+                con.execute("INSERT INTO memories_fts(memory_id,title,content,source) VALUES(?,?,?,?)",
+                            (memory_id,title,content,"telegram_export"))
+                imported += 1
+            if imported >= 20000: break
+    return {"imported":imported,"skipped":skipped,"source":"telegram_export",
+            "message":"Telegram JSON export imported. This does not connect to live Telegram."}
+
 @app.post("/v1/memories", dependencies=[Depends(verify_api_key)])
 def create_memory(payload: MemoryCreate):
     memory_id, timestamp = str(uuid.uuid4()), now()
