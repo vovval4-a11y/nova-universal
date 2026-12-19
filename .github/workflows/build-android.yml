@@ -1,7 +1,7 @@
 name: Build NOVA Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, nova-multitenant-auth]
     paths: ["android/**", ".github/workflows/build-android.yml"]
   workflow_dispatch:
 permissions:
