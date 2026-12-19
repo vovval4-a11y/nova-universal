@@ -176,7 +176,7 @@ def test_reminder_requires_explicit_timezone():
 
 def test_account_auth_and_tenant_isolation(monkeypatch):
     import uuid
-    monkeypatch.setenv("NOVA_AUTH_SECRET","test-secret-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("NOVA_AUTH_SECRET","x"*48)
     email_a=f"nova-a-{uuid.uuid4().hex}@example.test"
     email_b=f"nova-b-{uuid.uuid4().hex}@example.test"
     password="A-very-long-test-password-2026!"
